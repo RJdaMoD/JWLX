@@ -1,0 +1,113 @@
+ClearAll[PythonPlot];
+Options[PythonPlot]={ImageSize->200*96/25.4,NamedSizes->{Tiny->1*^-2,Small->5*^-2,Medium->10*^-2,Large->25*^-2},
+	PythonExecutable->"python3",FileName:>CreateFile[]};
+PythonPlot[g_Graphics,OptionsPattern[]]:=
+	{Rest@(List@@g),
+		Reap[Function[Module[{f=#0,x=#1,s=#2},
+					Switch[x,
+						(Line|Point)[_List],Sow[{s,Head[x],x[[1]]}],
+						Raster[_List,{{_,_},{_,_}},{_,_},OptionsPattern[]],
+							Sow[{s,Head[x],
+								If[MatrixQ[x[[1]],NumberQ],Map[Clip[#,x[[3]]]&,x[[1]],{2}],x[[1]]],
+								x[[2]],Options[x]}],
+						Raster[_List,{{_,_},{_,_}},OptionsPattern[]],Sow[{s,Head[x],x[[1]],x[[2]],Options[x]}],
+						Raster[_List,OptionsPattern[]],
+							Sow[{s,Head[x],x[[1]],{{0,0},Reverse@Dimensions[x[[1]]]},Options[x]}],
+						_List,Fold[Join[#1,f[#2,#1]]&,s,x],
+						_Annotation,f[x[[1]],s],
+						_Directive,s=Join[s,Flatten[List@@x]],
+						_RGBColor|_GrayLevel|_Hue|_Opacity|_Thickness|_AbsoluteThickness
+						|_PointSize|_AbsolutePointsize|_Dashing|Dashed|Dotted|DotDashed,
+							s=Append[s,x],_,Null];
+					s]
+				][g[[1]],{}]][[2]]//If[Length[#]>0,#[[1]],{}]&}//
+	With[{gOpt=#[[1]],plots=#[[2]],imageSize=OptionValue[ImageSize],
+			namedSizeRules=OptionValue[NamedSizes],
+			logTicksIndicator=MatchQ[#,(Charting`ScaledTicks|Charting`ScaledFrameTicks)[{Log, Exp},___]]&,
+			displayFunction=If[Length[#]>0,#[[1]],{#[[1]],#[[2]]}&]&@
+				Cases[Options[g],
+					Rule[CoordinatesToolOptions|"CoordinatesToolOptions",l_List]:>
+						("DisplayFunction"/.l/."DisplayFunction"->({#[[1]],#[[2]]}&)),Infinity],
+			toPy=Switch[#,_Integer|_Real,ToString[#,CForm],
+				_List,StringJoin["[",Riffle[#0/@#,","],"]"],_,ToString[#]]&},
+		With[{axesHaveLogTicks=Function[{t,ft},
+					Or@@#&/@Transpose[{
+							If[MatchQ[t,{_,_}],logTicksIndicator/@t,{False,False}],
+							If[MatchQ[ft,{{_,_},{_,_}}],Or@@(logTicksIndicator/@#)&/@Reverse[ft],{False,False}]}]
+					]@@({Ticks,FrameTicks}/.Options[g]/.
+						{Ticks->{None,None},FrameTicks->{{None,None},{None,None}}})},
+			Switch[#[[2]],Line|Point,
+				"plt."<>Switch[axesHaveLogTicks,
+						{False,False},"plot",
+						{False,True},"semilogy",
+						{True,False},"semilogx",
+						{True,True},"loglog"]
+					<>"("<>StringJoin@Riffle[
+                            toPy[If[#[[2]],Exp[#[[1]]],#[[1]]]]&/@
+                            Transpose[{Transpose[#[[3]]],axesHaveLogTicks}],
+                            ","]
+					<>StringJoin[",linestyle='",Switch[#[[2]],
+							Line,If[Length[#]>0,Switch[Last[#],Dotted|Dashing[{0,_}],":",
+									_Dashing|Dashed,"--",DotDashed,"-.",_,"-"],"-"]&
+								@Cases[#[[1]],_Dashing|Dashed|Dotted|DotDashed],
+							Point,".";"dotted"
+						],"'"]
+			(*		<>If[#[[2]]===Line,
+							If[Length[#]>0,
+								StringJoin[",dashes=(",
+									Riffle[ToString[imageSize*(#/.namedSizeRules),CForm]&/@#,","],")"]&
+								@If[ListQ[#],#,{#,#}]&@First@Last[#],""]&
+							@Cases[#[[1]],Except[Dashing[{0,_}],_Dashing]],""]
+			*)
+					<>(If[Length[#]>0,
+							StringJoin[",color='#",IntegerString[Round[255*#],16,2]&/@
+								(List@@RGBColor[Last[#]]),"'"],""]&
+						@Cases[#[[1]],_RGBColor|_Hue|_GrayLevel])
+					<>")\n",
+				Raster,StringJoin@Riffle[Flatten@{
+						"plt.imshow("
+						<>toPy[With[{cf=ColorFunction/.#[[5]],cfs=(ColorFunctionScaling/.#[[5]])===True},
+								If[cf=!=ColorFunction,
+									Map[cf,If[cfs,With[{m=MinMax[#]},(#-m[[1]])/(m[[2]]-m[[1]])],#]&@#[[3]],{2}],
+									#[[3]]]]//
+								Map[Switch[#,
+										(List|RGBColor)[_,_,_,_],List@@#,
+										(List|RGBColor)[_,_,_],Append[List@@#,1],
+										(List|GrayLevel)[_,_],{#,#,#,#2}&@@#,
+										GrayLevel[_],{#,#,#,1}&@@#,
+										_Hue|_CMYKColor,#0@RGBColor[#],
+										_,{#,#,#,1}]&,
+									#,{2}]&
+							]
+						<>",extent="<>toPy[Flatten[
+								If[#2,Exp[#],#]&@@#&/@Transpose[{Transpose[#[[4]]],axesHaveLogTicks}]]]
+						<>",origin='lower')",
+						MapIndexed[
+							"plt."<>Switch[#2[[1]],1,"x",2,"y"]<>"scale('"<>If[#,"log","linear"]<>"')"&,
+							axesHaveLogTicks]},
+					"\n"],
+				_,""
+			]&/@plots
+		]//
+		With[{fileName=OptionValue[FileName]},
+			If[fileName=!=None,
+				With[{plotName=Last@FileNameSplit[fileName]},
+					WriteString[fileName,StringJoin@Riffle[Flatten@{
+							"import matplotlib.pyplot as plt",
+							#,
+							"plt.suptitle('"<>plotName<>"')",
+							"plt.show()",
+							"import os",
+							"os.remove('"<>fileName<>"')"},
+						"\n"]];
+					Run[OptionValue[PythonExecutable]<>" "<>fileName<>" &"];
+					PythonGraphics[plotName]
+				],
+				StringJoin@Riffle[
+					Flatten@{"import matplotlib.pyplot as plt", #, "plt.show()"},
+			       		"\n"]
+			]
+		]&
+	]&;
+
+

@@ -163,7 +163,11 @@ listenerF = ( WriteString[#@"SourceSocket", parseCellF @ #@"Data"];
 	      
 SetAttributes[listenerF, Protected]
 
-               
+
+(***********************************************************************)
+
+Get["PythonPlot.m"]
+
 (***********************************************************************)
 SocketListen[5858, listenerF]
 

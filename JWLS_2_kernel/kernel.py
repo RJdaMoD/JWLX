@@ -10,8 +10,7 @@ def wl_response(wl_cell):
         return os.popen('cat /dev/shm/jwlsin | nc 127.0.0.1 5858').read()
 
 
-
-######################################################################################
+#####################################################################################
 class JWLS_2_kernel(Kernel):
     
     implementation = 'JWLS_2'
@@ -24,25 +23,26 @@ class JWLS_2_kernel(Kernel):
                      
     banner = "Jupyter for Wolfram Language Scripts"
 
-    
+
+    graphics_mode = "extern"
+
     ##################################################################################
     def do_execute(self, code, silent, store_history=False, user_expressions=None,
                    allow_stdin=False):
-                       
-#        if not re.match('^InputForm\[.*\]$|^.*//InputForm$', code):
-#            code = 'InputForm['+code+"]"
-        stream_content = wl_response(code)
-#        if re.match('^InputForm\[.*\]$', stream_content):
-#            stream_content = stream_content[10:-1]
-        self.send_response(self.iopub_socket, 'stream', {'name': 'stdout', 'text': stream_content})
+        if self.graphics_mode == 'inline':
+            raise NotImplementedError
+        elif self.graphics_mode == 'extern':
+            self.send_stream_content(wl_response('('+code + ')/.x_Graphics:>PythonPlot[x]'))
+        else:
+            self.send_stream_content(wl_response(code))
 
-        return {'status': 'ok',
-                'execution_count': self.execution_count,
-                'payload': [],
-                'user_expressions': {},
-               }
+        return {'status': 'ok', 'execution_count': self.execution_count, 'payload': [], 'user_expressions': {} }
                
     
+    def send_stream_content(self, stream_content):
+        return self.send_response(self.iopub_socket, 'stream', {'name': 'stdout', 'text': stream_content})
+
+
     ##################################################################################
     def do_complete(self, code, cursor_pos):
         code = code[:cursor_pos]
