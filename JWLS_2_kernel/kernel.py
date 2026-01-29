@@ -32,13 +32,15 @@ class JWLS_2_kernel(Kernel):
         if re.match('^%[^ ]+', code):
             raise NotImplementedError
         if self.graphics_mode == 'inline':
-            result = wl_response('InputForm[' + code + ']')
-            if re.match('^Graphics\\[', result):
-                render_file = wl_response('Export[CreateFile[],' + code + ',"SVG"]')
-                #self.send_stream_content(render_file)
-                with open(render_file) as f:
+            result = wl_response(code +
+                                 '//Switch[#,_Graphics,'
+                                     'Export[CreateFile[],#,"SVG"]//SVGExport//InputForm,'
+                                     '_,#/.x_Graphics:>PythonPlot[x]]&')
+            if m := re.match('^SVGExport\\["([^"]+)"\\]', result):
+                svg_file = m.group(1) 
+                with open(svg_file) as f:
                     self.send_response(self.iopub_socket, 'display_data', {'data': {'image/svg+xml': f.read()}})
-                os.remove(render_file)
+                os.remove(svg_file)
             else:
                 self.send_stream_content(result)
         elif self.graphics_mode == 'extern':
